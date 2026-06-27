@@ -1,0 +1,115 @@
+if not game:IsLoaded() then
+    game.Loaded:Wait()
+end
+
+if game.GameId ~= 6035872082 then
+    return
+end
+
+local Players = game:GetService("Players")
+local LocalPlayer = Players.LocalPlayer
+
+print("Rivals Anticheat Disabler (Delta Optimized) executed!")
+
+local success, err = pcall(function()
+    -- 필수 함수 체크
+    assert(getgc, "getgc not found")
+    assert(hookfunction, "hookfunction not found")
+    assert(getconnections, "getconnections not found")
+    assert(newcclosure, "newcclosure not found")
+
+    local ReplicatedStorage = game:GetService("ReplicatedStorage")
+    local LogService = game:GetService("LogService")
+    local ScriptContext = game:GetService("ScriptContext")
+
+    -- 1. AnalyticsPipelineController 후킹 (가장 무거운 부분 최적화)
+    task.spawn(function()
+        local hooked = 0
+        for _, v in ipairs(getgc(true)) do
+            if typeof(v) == "function" then
+                local ok, src = pcall(debug.info, v, "s")
+                if ok and type(src) == "string" and src:find("AnalyticsPipelineController") then
+                    hooked += 1
+                    hookfunction(v, newcclosure(function()
+                        task.wait(9e9)  -- hang
+                    end))
+                end
+            end
+        end
+        print("Hanged " .. hooked .. " Analytics functions")
+    end)
+
+    -- 2. Analytics Remote 후킹
+    task.spawn(function()
+        local remote = ReplicatedStorage:WaitForChild("Remotes", 5)
+            :WaitForChild("AnalyticsPipeline", 3)
+            :WaitForChild("RemoteEvent", 3)
+
+        if remote then
+            local hooked = 0
+            for _, conn in ipairs(getconnections(remote.OnClientEvent)) do
+                if conn.Function then
+                    pcall(hookfunction, conn.Function, newcclosure(function() end))
+                    hooked += 1
+                end
+            end
+            print("Hooked " .. hooked .. " anticheat remotes")
+        end
+    end)
+
+    -- 3. LogService & Error 후킹
+    task.spawn(function()
+        local hooked = 0
+        for _, conn in ipairs(getconnections(LogService.MessageOut)) do
+            if conn.Function then
+                pcall(hookfunction, conn.Function, newcclosure(function() end))
+                hooked += 1
+            end
+        end
+        print("Hooked " .. hooked .. " MessageOut connections")
+    end)
+
+    task.spawn(function()
+        for _, conn in ipairs(getconnections(ScriptContext.Error)) do
+            pcall(conn.Disable, conn)
+        end
+        
+        pcall(function()
+            hookfunction(ScriptContext.Error.Connect, newcclosure(function() end))
+        end)
+        print("ScriptContext Error connections disabled")
+    end)
+
+    -- 4. Kick 방어
+    task.spawn(function()
+        local KickNames = {"Kick", "kick"}
+        for _, name in ipairs(KickNames) do
+            local fn = LocalPlayer[name]
+            if typeof(fn) == "function" then
+                hookfunction(fn, newcclosure(function(self, ...)
+                    if self == LocalPlayer then
+                        return
+                    end
+                    return fn(self, ...) -- 원본 호출
+                end))
+            end
+        end
+    end)
+end)
+
+-- 알림
+if success then
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "Rivals Anticheat Disabler",
+        Text = "Successfully disabled! (Delta Optimized)",
+        Duration = 6
+    })
+    print("✅ Anticheat Disabler 로드 완료")
+else
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "Rivals Anticheat Disabler",
+        Text = "Failed to load. Check console.",
+        Duration = 8
+    })
+    warn("❌ Disabler failed: " .. tostring(err))
+end
